@@ -16,6 +16,7 @@ public class CrystalLevelData extends SavedData
     public static final String ID = "dragonfight";
 
     private Set<BlockPos> crystalPendingRespawns = new HashSet<>();
+    private Set<BlockPos> fightCrystalHomes      = new HashSet<>();
     private Set<UUID> toIgnore = new HashSet<>();
 
     public CrystalLevelData()
@@ -39,6 +40,19 @@ public class CrystalLevelData extends SavedData
             if (tag instanceof CompoundTag)
             {
                 crystalPendingRespawns.add(new BlockPos(((CompoundTag) tag).getInt("x"), ((CompoundTag) tag).getInt("y"), ((CompoundTag) tag).getInt("z")));
+            }
+        }
+
+        if (nbt.contains("homes"))
+        {
+            ListTag homes = nbt.getList("homes", Tag.TAG_COMPOUND);
+            fightCrystalHomes.clear();
+            for (final Tag tag : homes)
+            {
+                if (tag instanceof CompoundTag)
+                {
+                    fightCrystalHomes.add(new BlockPos(((CompoundTag) tag).getInt("x"), ((CompoundTag) tag).getInt("y"), ((CompoundTag) tag).getInt("z")));
+                }
             }
         }
 
@@ -70,6 +84,17 @@ public class CrystalLevelData extends SavedData
         }
 
         nbt.put("positions", list);
+
+        ListTag homeList = new ListTag();
+        for (final BlockPos data : fightCrystalHomes)
+        {
+            CompoundTag tag = new CompoundTag();
+            tag.putInt("x", data.getX());
+            tag.putInt("y", data.getY());
+            tag.putInt("z", data.getZ());
+            homeList.add(tag);
+        }
+        nbt.put("homes", homeList);
 
         ListTag uuidList = new ListTag();
         for (final UUID uuid : toIgnore)
@@ -116,6 +141,46 @@ public class CrystalLevelData extends SavedData
     public Set<BlockPos> getCrystalPendingRespawns()
     {
         return crystalPendingRespawns;
+    }
+
+    public void setFightCrystalHomes(final Iterable<BlockPos> homes)
+    {
+        fightCrystalHomes.clear();
+        for (final BlockPos pos : homes)
+        {
+            fightCrystalHomes.add(pos);
+        }
+        setDirty();
+    }
+
+    public boolean isFightCrystalHome(final BlockPos pos)
+    {
+        if (fightCrystalHomes.isEmpty())
+        {
+            return true;
+        }
+        for (final BlockPos home : fightCrystalHomes)
+        {
+            if (home.distSqr(pos) <= 16)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public Set<BlockPos> getFightCrystalHomes()
+    {
+        return fightCrystalHomes;
+    }
+
+    public void clearFightCrystalHomes()
+    {
+        if (!fightCrystalHomes.isEmpty())
+        {
+            fightCrystalHomes.clear();
+            setDirty();
+        }
     }
 
     public static CrystalLevelData getForLevel(final ServerLevel level)

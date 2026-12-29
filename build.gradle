@@ -122,12 +122,12 @@ def uploaderHome = System.getenv('CFUPLOAD_HOME') ?:
 def uploaderScript = new File(uploaderHome, 'gradle.gradle')
 if (uploaderScript.isFile()) {
     apply from: uploaderScript
+    curseForgeUploader.putAll([
+            minecraftVersions: ['1.20.1'],
+            loaders          : ['Forge', 'NeoForge'],
+            client           : true,
+            server           : true,
+    ])
 }
-curseForgeUploader.putAll([
-        minecraftVersions: ['1.20.1'],
-        loaders          : ['Forge', 'NeoForge'],
-        client           : true,
-        server           : true,
-])
 
 
