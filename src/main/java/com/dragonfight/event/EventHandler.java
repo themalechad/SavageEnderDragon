@@ -23,7 +23,7 @@ public class EventHandler
     @SubscribeEvent
     public static void onWorldTick(final TickEvent.LevelTickEvent event)
     {
-        if (!event.level.isClientSide && event.level.dimension() == Level.END)
+        if (event.phase == TickEvent.Phase.END && !event.level.isClientSide && event.level.dimension() == Level.END)
         {
             DragonFightManagerCustom.onWorldTick(event.level);
         }
@@ -61,6 +61,10 @@ public class EventHandler
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onPlayerTick(final TickEvent.PlayerTickEvent playerTickEvent)
     {
+        if (playerTickEvent.phase != TickEvent.Phase.END)
+        {
+            return;
+        }
         final Integer flyTime = DragonFightManagerCustom.flyingPlayers.get(playerTickEvent.player.getUUID());
         if (flyTime != null && !playerTickEvent.player.isCreative())
         {

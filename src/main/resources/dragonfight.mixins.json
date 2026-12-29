@@ -7,6 +7,8 @@
     "dragon.DragonFireballEntityMixin",
     "dragon.EndCrystalItemMixin",
     "dragon.EnderDragonEntityMixin",
+    "dragon.EnderDragonPathingMixin",
+    "dragon.DragonPhaseTargetMixin",
     "dragon.PhaseManagerMixin"
   ],
   "client": [

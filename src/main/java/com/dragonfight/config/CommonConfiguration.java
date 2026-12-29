@@ -31,6 +31,17 @@ public class CommonConfiguration implements ICommonConfig
     public double       mobSpawnAmountModifier     = 1.0;
     public double       dragonXPModifier           = 1.0;
     public double lightningSoundVolumeModifier = 0.6;
+    public boolean yungIslandCompat            = true;
+    public int     pathingClearance            = 10;
+    public int     maxLightningPerWave         = 12;
+    public int     maxExplosionsPerWave        = 10;
+    public int     maxMeleeAdds                = 8;
+    public int     maxCrystalDeathMobs         = 6;
+    public int     maxCrystalRespawnMobs       = 4;
+    public boolean disableExplosions           = false;
+    public boolean disableLandingFireballs     = false;
+    public boolean disableRespawnWarningLightning = false;
+    public int     fightWorkInterval           = 1;
 
     public CommonConfiguration()
     {
@@ -165,6 +176,72 @@ public class CommonConfiguration implements ICommonConfig
         entry6.add("spawnwhilelanded", list6);
         root.add("spawnwhilelanded", entry6);
 
+        final JsonObject entry24 = new JsonObject();
+        entry24.addProperty("desc:",
+            "When true and YUNG's Better End Island is installed, read portal, crystal and tower positions from the world and rebuild dragon path nodes around the real terrain. Vanilla behaviour is unchanged when that mod is absent. default:true");
+        entry24.addProperty("yungIslandCompat", yungIslandCompat);
+        root.add("yungIslandCompat", entry24);
+
+        final JsonObject entry25 = new JsonObject();
+        entry25.addProperty("desc:",
+            "Blocks of clearance kept above nearby terrain and towers when rebuilding dragon path nodes and fly targets on YUNG's island. default:10, range:4-24");
+        entry25.addProperty("pathingClearance", pathingClearance);
+        root.add("pathingClearance", entry25);
+
+        final JsonObject entry26 = new JsonObject();
+        entry26.addProperty("desc:",
+            "Maximum lightning bolts spawned by one circular lightning wave. Lower this to reduce fight lag. default:12, range:0-64, 0 disables wave lightning");
+        entry26.addProperty("maxLightningPerWave", maxLightningPerWave);
+        root.add("maxLightningPerWave", entry26);
+
+        final JsonObject entry27 = new JsonObject();
+        entry27.addProperty("desc:",
+            "Maximum explosions spawned by one circular explosion wave. Lower this to reduce fight lag. default:10, range:0-64, 0 disables wave explosions");
+        entry27.addProperty("maxExplosionsPerWave", maxExplosionsPerWave);
+        root.add("maxExplosionsPerWave", entry27);
+
+        final JsonObject entry28 = new JsonObject();
+        entry28.addProperty("desc:",
+            "Maximum melee adds alive at once while the dragon is sitting. default:8, range:0-32, 0 disables sitting adds");
+        entry28.addProperty("maxMeleeAdds", maxMeleeAdds);
+        root.add("maxMeleeAdds", entry28);
+
+        final JsonObject entry29 = new JsonObject();
+        entry29.addProperty("desc:",
+            "Maximum mobs spawned when a crystal is destroyed at range. default:6, range:0-16, 0 disables those spawns");
+        entry29.addProperty("maxCrystalDeathMobs", maxCrystalDeathMobs);
+        root.add("maxCrystalDeathMobs", entry29);
+
+        final JsonObject entry30 = new JsonObject();
+        entry30.addProperty("desc:",
+            "Maximum mobs spawned when a crystal respawns. default:4, range:0-16, 0 disables those spawns");
+        entry30.addProperty("maxCrystalRespawnMobs", maxCrystalRespawnMobs);
+        root.add("maxCrystalRespawnMobs", entry30);
+
+        final JsonObject entry31 = new JsonObject();
+        entry31.addProperty("desc:",
+            "Disables the advancing explosion circles used in the late fight. default:false");
+        entry31.addProperty("disableExplosions", disableExplosions);
+        root.add("disableExplosions", entry31);
+
+        final JsonObject entry32 = new JsonObject();
+        entry32.addProperty("desc:",
+            "Disables the extra fireballs dropped while the dragon is sitting on the ground. default:false");
+        entry32.addProperty("disableLandingFireballs", disableLandingFireballs);
+        root.add("disableLandingFireballs", entry32);
+
+        final JsonObject entry33 = new JsonObject();
+        entry33.addProperty("desc:",
+            "Disables the warning lightning circle that appears shortly before a crystal respawns. default:false");
+        entry33.addProperty("disableRespawnWarningLightning", disableRespawnWarningLightning);
+        root.add("disableRespawnWarningLightning", entry33);
+
+        final JsonObject entry34 = new JsonObject();
+        entry34.addProperty("desc:",
+            "How often, in ticks, the custom fight manager runs its heavier per-tick work. 1 keeps the original cadence. Higher values reduce lag. default:1, range:1-10");
+        entry34.addProperty("fightWorkInterval", fightWorkInterval);
+        root.add("fightWorkInterval", entry34);
+
         return root;
     }
 
@@ -204,6 +281,41 @@ public class CommonConfiguration implements ICommonConfig
         crystalMeleeKillDamage = data.get("crystalMeleeKillDamage").getAsJsonObject().get("crystalMeleeKillDamage").getAsDouble();
         crystalPotionOnDeath = data.get("crystalPotionOnDeath").getAsJsonObject().get("crystalPotionOnDeath").getAsBoolean();
         dragonHealModifier = data.get("dragonHealModifier").getAsJsonObject().get("dragonHealModifier").getAsDouble();
+
+        yungIslandCompat = readBoolean(data, "yungIslandCompat", yungIslandCompat);
+        pathingClearance = clamp(readInt(data, "pathingClearance", pathingClearance), 4, 24);
+        maxLightningPerWave = clamp(readInt(data, "maxLightningPerWave", maxLightningPerWave), 0, 64);
+        maxExplosionsPerWave = clamp(readInt(data, "maxExplosionsPerWave", maxExplosionsPerWave), 0, 64);
+        maxMeleeAdds = clamp(readInt(data, "maxMeleeAdds", maxMeleeAdds), 0, 32);
+        maxCrystalDeathMobs = clamp(readInt(data, "maxCrystalDeathMobs", maxCrystalDeathMobs), 0, 16);
+        maxCrystalRespawnMobs = clamp(readInt(data, "maxCrystalRespawnMobs", maxCrystalRespawnMobs), 0, 16);
+        disableExplosions = readBoolean(data, "disableExplosions", disableExplosions);
+        disableLandingFireballs = readBoolean(data, "disableLandingFireballs", disableLandingFireballs);
+        disableRespawnWarningLightning = readBoolean(data, "disableRespawnWarningLightning", disableRespawnWarningLightning);
+        fightWorkInterval = clamp(readInt(data, "fightWorkInterval", fightWorkInterval), 1, 10);
         ConfigurationCache.onConfigChanged();
+    }
+
+    private static boolean readBoolean(final JsonObject data, final String key, final boolean fallback)
+    {
+        if (!data.has(key) || !data.get(key).isJsonObject() || !data.get(key).getAsJsonObject().has(key))
+        {
+            return fallback;
+        }
+        return data.get(key).getAsJsonObject().get(key).getAsBoolean();
+    }
+
+    private static int readInt(final JsonObject data, final String key, final int fallback)
+    {
+        if (!data.has(key) || !data.get(key).isJsonObject() || !data.get(key).getAsJsonObject().has(key))
+        {
+            return fallback;
+        }
+        return data.get(key).getAsJsonObject().get(key).getAsInt();
+    }
+
+    private static int clamp(final int value, final int min, final int max)
+    {
+        return Math.max(min, Math.min(max, value));
     }
 }

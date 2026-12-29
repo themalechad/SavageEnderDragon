@@ -60,9 +60,10 @@ public class DragonFightManagerCustom
      * Add counters
      */
     private static       boolean            spawnAdds    = false;
-    private final static BlockPos           spawnPos     = new BlockPos(0, 68, 0);
+    private static       BlockPos           spawnPos     = new BlockPos(0, 68, 0);
     private static       int                spawnCounter = 0;
     private static       List<LivingEntity> meleeAdds    = new ArrayList<>();
+    private static       boolean            crystalHomesSnapshotted = false;
 
     private static int advancingLightningCurrent = 0;
     private static int advancingLightningStop    = 0;
@@ -79,8 +80,26 @@ public class DragonFightManagerCustom
 
     public static void onCrystalDeath(final EndCrystal enderCrystalEntity, final DamageSource damageSource)
     {
-        if (enderCrystalEntity.position().distanceTo(new Vec3(0d, 65d, 0d)) < 30 || CrystalLevelData.getForLevel((ServerLevel) enderCrystalEntity.level())
-            .isIgnored(enderCrystalEntity.getUUID()))
+        if (!(enderCrystalEntity.level() instanceof ServerLevel serverLevel))
+        {
+            return;
+        }
+
+        ArenaGeometry.refresh(serverLevel, dragonEntity);
+        final CrystalLevelData crystalData = CrystalLevelData.getForLevel(serverLevel);
+        if (crystalData.isIgnored(enderCrystalEntity.getUUID()))
+        {
+            return;
+        }
+        if (!ArenaGeometry.useAdjustedArena())
+        {
+            if (enderCrystalEntity.position().distanceTo(new Vec3(0d, 65d, 0d)) < 30)
+            {
+                return;
+            }
+        }
+        else if (ArenaGeometry.isSummoningCrystal(serverLevel, dragonEntity, enderCrystalEntity)
+            || (!crystalData.getFightCrystalHomes().isEmpty() && !crystalData.isFightCrystalHome(enderCrystalEntity.blockPosition())))
         {
             return;
         }
@@ -130,7 +149,8 @@ public class DragonFightManagerCustom
             if (!spawnOnCrystalDeath.isEmpty())
             {
                 // Spawn phantoms aggrod to the player
-                for (int i = 0; i < Math.max(1, (getDifficulty() / 4d) * DragonfightMod.config.getCommonConfig().mobSpawnAmountModifier); i++)
+                final int deathMobCap = DragonfightMod.config.getCommonConfig().maxCrystalDeathMobs;
+                for (int i = 0; i < Math.min(deathMobCap, Math.max(1, (getDifficulty() / 4d) * DragonfightMod.config.getCommonConfig().mobSpawnAmountModifier)); i++)
                 {
                     BlockPos searchedPos = BlockSearch.findAround(enderCrystalEntity.level(),
                         damageSource.getEntity().blockPosition().offset(i + 1, 5, i + 1),
@@ -206,10 +226,28 @@ public class DragonFightManagerCustom
 
     public static void onWorldTick(final Level world)
     {
-        final EndDragonFight manager = ((ServerLevel) world).getDragonFight();
+        final ServerLevel serverLevel = (ServerLevel) world;
+        final EndDragonFight manager = serverLevel.getDragonFight();
         if (manager == null || manager.dragonEvent.getPlayers().isEmpty() || dragonEntity == null)
         {
+            isFightRunning = false;
             reset();
+            return;
+        }
+
+        ArenaGeometry.refresh(serverLevel, dragonEntity);
+        if (ArenaGeometry.useAdjustedArena())
+        {
+            spawnPos = ArenaGeometry.podiumSpawnPos(serverLevel, dragonEntity);
+        }
+        else
+        {
+            spawnPos = new BlockPos(0, 68, 0);
+        }
+
+        final int workInterval = Math.max(1, DragonfightMod.config.getCommonConfig().fightWorkInterval);
+        if (world.getGameTime() % workInterval != 0 && crystalRespawnPos == null)
+        {
             return;
         }
 
@@ -217,7 +255,7 @@ public class DragonFightManagerCustom
         {
             if (--crystalRespawnTimer > 0)
             {
-                if (crystalRespawnTimer == 200)
+                if (crystalRespawnTimer == 200 && !DragonfightMod.config.getCommonConfig().disableRespawnWarningLightning)
                 {
                     // Spawns pre-respawn lightning
                     spawnLightningAtCircle(crystalRespawnPos, 6, world);
@@ -230,9 +268,15 @@ public class DragonFightManagerCustom
             }
         }
 
-        if (dragonEntity.isAlive() && dragonEntity.getHealth() == dragonEntity.getMaxHealth())
+        if (dragonEntity.isAlive() && dragonEntity.getHealth() == dragonEntity.getMaxHealth()
+            && !dragonEntity.getAttribute(Attributes.MAX_HEALTH).hasModifier(MAX_HP_MOD))
         {
             setDragonHealth();
+        }
+
+        if (dragonEntity.isAlive() && ArenaGeometry.useAdjustedArena())
+        {
+            snapshotFightCrystals(serverLevel);
         }
 
         if (dragonEntity.getHealth() < dragonEntity.getMaxHealth() && dragonEntity.isAlive())
@@ -250,6 +294,7 @@ public class DragonFightManagerCustom
                 }
 
                 setDragonHealth();
+                snapshotFightCrystals(serverLevel);
 
                 isFightRunning = true;
             }
@@ -333,8 +378,9 @@ public class DragonFightManagerCustom
             }
         }
 
-        if (dragonEntity.getPhaseManager().getCurrentPhase() instanceof DragonLandingPhase && world.getGameTime() % 10 == 5
-            && (dragonEntity.getX() + dragonEntity.getZ()) > 15)
+        if (!DragonfightMod.config.getCommonConfig().disableLandingFireballs
+            && dragonEntity.getPhaseManager().getCurrentPhase() instanceof DragonLandingPhase && world.getGameTime() % 10 == 5
+            && dragonEntity.position().distanceToSqr(spawnPos.getX() + 0.5D, dragonEntity.getY(), spawnPos.getZ() + 0.5D) > 15 * 15)
         {
             Vec3 vec33 = dragonEntity.getViewVector(1.0F);
             double headX = dragonEntity.head.getX() - vec33.x;
@@ -367,7 +413,8 @@ public class DragonFightManagerCustom
             }
         }
 
-        if (dragonEntity != null && advancingExplosionCurrent == 0 && advancingLightningCurrent == 0
+        if (!DragonfightMod.config.getCommonConfig().disableExplosions
+            && dragonEntity != null && advancingExplosionCurrent == 0 && advancingLightningCurrent == 0
             && (dragonEntity.getHealth() / dragonEntity.getMaxHealth()) < (DragonfightMod.config.getCommonConfig().disableLightning ? 0.5d : 0.20d))
         {
             advancingExplosionCurrent = 8;
@@ -434,6 +481,8 @@ public class DragonFightManagerCustom
         crystalRespawnPos = null;
         spawnAdds = false;
         spawnCounter = 0;
+        crystalHomesSnapshotted = false;
+        DragonPathing.reset();
         for (final LivingEntity living : meleeAdds)
         {
             living.remove(Entity.RemovalReason.DISCARDED);
@@ -460,7 +509,9 @@ public class DragonFightManagerCustom
     {
         meleeAdds.removeIf(Entity::isRemoved);
 
-        if (meleeAdds.size() >= (getDifficulty() * DragonfightMod.config.getCommonConfig().mobSpawnAmountModifier) || spawnOnDragonSitting.isEmpty())
+        final int addCap = Math.min(DragonfightMod.config.getCommonConfig().maxMeleeAdds,
+            Math.max(0, (int) (getDifficulty() * DragonfightMod.config.getCommonConfig().mobSpawnAmountModifier)));
+        if (meleeAdds.size() >= addCap || spawnOnDragonSitting.isEmpty() || addCap <= 0)
         {
             return;
         }
@@ -471,10 +522,14 @@ public class DragonFightManagerCustom
             30,
             1,
             (level, checkPos) -> level.getBlockState(checkPos).isAir() && level.getBlockState(checkPos.above()).isAir() && level.getBlockState(checkPos.below())
-                .isSolid());
+                .isSolid() && (!ArenaGeometry.useAdjustedArena() || checkPos.distSqr(spawnPos) > 16 * 16));
         if (searchedPos == null)
         {
-            searchedPos = spawnPos;
+            searchedPos = spawnPos.offset(18, 0, 0);
+            if (world instanceof ServerLevel serverLevel)
+            {
+                searchedPos = new BlockPos(searchedPos.getX(), ArenaGeometry.surfaceY(serverLevel, searchedPos.getX(), searchedPos.getZ()), searchedPos.getZ());
+            }
         }
 
         final LivingEntity entity =
@@ -514,16 +569,26 @@ public class DragonFightManagerCustom
         {
             // Respawn crystal
             final EndCrystal crystal = (EndCrystal) spawnEntity((ServerLevel) world, new ConfigurationCache.EntitySpawnData(EntityType.END_CRYSTAL, null), createVec3(pos));
-            final Vec3 spawnPos = createVec3(new BlockPos((int) (pos.getX() * 0.8), pos.getY(), (int) (pos.getZ() * 0.8)));
+            final Vec3 mobSpawnPos;
+            if (ArenaGeometry.useAdjustedArena())
+            {
+                final BlockPos origin = dragonEntity != null ? dragonEntity.getFightOrigin() : BlockPos.ZERO;
+                mobSpawnPos = createVec3(pos).add((origin.getX() - pos.getX()) * 0.2D, 0.0D, (origin.getZ() - pos.getZ()) * 0.2D);
+            }
+            else
+            {
+                mobSpawnPos = createVec3(new BlockPos((int) (pos.getX() * 0.8), pos.getY(), (int) (pos.getZ() * 0.8)));
+            }
 
             if (!spawnOnCrystalRespawn.isEmpty())
             {
-                for (int i = 0; i < Math.max(1, (getDifficulty() / 3d) * DragonfightMod.config.getCommonConfig().mobSpawnAmountModifier); i++)
+                final int respawnMobCap = DragonfightMod.config.getCommonConfig().maxCrystalRespawnMobs;
+                for (int i = 0; i < Math.min(respawnMobCap, Math.max(1, (getDifficulty() / 3d) * DragonfightMod.config.getCommonConfig().mobSpawnAmountModifier)); i++)
                 {
                     // Spawn blaze on respawn
                     final Entity entity = spawnEntity((ServerLevel) world,
                         spawnOnCrystalRespawn.get(DragonfightMod.rand.nextInt(spawnOnCrystalRespawn.size())),
-                        spawnPos.add(0, i, 0));
+                        mobSpawnPos.add(0, i, 0));
 
                     if (entity instanceof Mob)
                     {
@@ -675,8 +740,15 @@ public class DragonFightManagerCustom
         }
 
         Set<BlockPos> lightningPositions = getCircularPositionsAround(midPoint, radius, 15 - (radius / 10), 3.5);
+        final int lightningCap = DragonfightMod.config.getCommonConfig().maxLightningPerWave;
+        int spawned = 0;
         for (final BlockPos lightningPos : lightningPositions)
         {
+            if (spawned >= lightningCap)
+            {
+                break;
+            }
+
             notifyPlayer(world,
                 "spawning plightning at!" + new BlockPos(lightningPos.getX(),
                     world.getHeightmapPos(WORLD_SURFACE, lightningPos).getY(),
@@ -687,6 +759,7 @@ public class DragonFightManagerCustom
             lightningboltentity.moveTo(lightningPos.getX(), yLevel, lightningPos.getZ());
             lightningboltentity.setVisualOnly(false);
             world.addFreshEntity(lightningboltentity);
+            spawned++;
         }
     }
 
@@ -699,9 +772,21 @@ public class DragonFightManagerCustom
      */
     private static void explodeInCircleAround(final BlockPos midPoint, final int radius, final Level world)
     {
+        if (DragonfightMod.config.getCommonConfig().disableExplosions)
+        {
+            return;
+        }
+
         Set<BlockPos> explodePos = getCircularPositionsAround(midPoint, radius, 15, 1.5 + getDifficulty() / 4f);
+        final int explosionCap = DragonfightMod.config.getCommonConfig().maxExplosionsPerWave;
+        int spawned = 0;
         for (final BlockPos lightningPos : explodePos)
         {
+            if (spawned >= explosionCap)
+            {
+                break;
+            }
+
             notifyPlayer(world,
                 "spawning explosion at!" + new BlockPos(lightningPos.getX(),
                     world.getHeightmapPos(WORLD_SURFACE, lightningPos).getY(),
@@ -709,11 +794,12 @@ public class DragonFightManagerCustom
 
             final int yLevel = world.getHeightmapPos(WORLD_SURFACE, lightningPos).getY();
 
-            // Dont hit too varied height differences
-            if (Math.abs(midPoint.getY() - yLevel) > 20)
+            // Dont hit too varied height differences. Compare against the real perch/surface, not a hard-coded vanilla podium Y.
+            if (Math.abs(midPoint.getY() - yLevel) > 28)
             {
                 continue;
             }
+            spawned++;
 
             world.explode(dragonEntity,
                 lightningPos.getX(),
@@ -784,6 +870,16 @@ public class DragonFightManagerCustom
         }
 
         return Math.max(difficulty, 1);
+    }
+
+    private static void snapshotFightCrystals(final ServerLevel level)
+    {
+        if (crystalHomesSnapshotted)
+        {
+            return;
+        }
+        CrystalLevelData.getForLevel(level).setFightCrystalHomes(ArenaGeometry.snapshotFightCrystalHomes(level, dragonEntity));
+        crystalHomesSnapshotted = true;
     }
 
     private static Vec3 createVec3(final BlockPos pos)
